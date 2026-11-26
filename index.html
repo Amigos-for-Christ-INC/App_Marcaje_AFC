@@ -266,6 +266,7 @@ window.addEventListener('load', function(){
       <button data-tab="tHist" onclick="tab(this);cargarHist()">Historial</button>
       <button data-tab="tPerm" onclick="tab(this);cargarMisPermisos()">Permisos</button>
       <button id="tabEquipo" class="oculto" data-tab="tEquipo" onclick="tab(this);cargarEquipo()">Equipo <span id="badgeEq"></span></button>
+      <button data-tab="tPago" onclick="tab(this);cargarPago()">Mi pago</button>
       <button data-tab="tCuenta" onclick="tab(this)">Cuenta</button>
       <button id="tabPanel" class="oculto" onclick="abrirPanel()">Panel</button>
     </div>
@@ -328,6 +329,13 @@ window.addEventListener('load', function(){
       <h2>Decisiones recientes</h2>
       <ul class="lista" id="eqRecientes"></ul>
       <button class="sec" onclick="cargarEquipo()">Actualizar</button>
+    </div>
+
+    <div id="tPago" class="panel oculto">
+      <label for="pgMes">Mes</label>
+      <input id="pgMes" type="month" onchange="cargarPago()">
+      <div id="pagoCont" style="margin-top:10px"></div>
+      <p class="sub" style="margin-top:10px">Solo tú ves esta información. Si algo no cuadra, consulta con Recursos Humanos.</p>
     </div>
 
     <div id="tCuenta" class="panel oculto">
@@ -928,6 +936,29 @@ function permisoHTML(p, admin, soloLectura){
     (admin && p.revisadoPor ? '<div class="meta">' + esc(p.estado) + ' por ' + esc(p.revisadoPor) + '</div>' : '') +
     (admin && p.estado === 'Pendiente' ? bloqueHoras(p.horas) : '') +
     acc + '</li>';
+}
+// Mi pago: salario, deducciones y neto del mes (viene de Contabilidad AFC)
+async function cargarPago(){
+  if (!$('pgMes').value) $('pgMes').value = new Date().toLocaleDateString('en-CA').slice(0,7);
+  const [a, ms] = $('pgMes').value.split('-').map(Number);
+  $('pagoCont').innerHTML = '<p class="sub">Cargando…</p>';
+  let d; try { d = await call('miPago', S.token, a, ms); } catch(e) { $('pagoCont').innerHTML = ''; return; }
+  const f = n => 'C$ ' + Number(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  if (!d || !d.encontrado) { $('pagoCont').innerHTML = '<p class="aviso">Tu ficha de planilla todavía no está lista. Consulta con Recursos Humanos.</p>'; return; }
+  const fila = (t, v, neg) => '<div class="meta" style="display:flex;justify-content:space-between"><span>' + esc(t) + '</span><span>' + (neg ? '− ' : '') + f(v) + '</span></div>';
+  const lis = d.planillas.map(p => {
+    const ing = p.novedades.filter(n => n.tipo === 'ingreso'), ded = p.novedades.filter(n => n.tipo === 'deduccion');
+    return '<li><div class="top"><b>' + esc(p.descripcion) + '</b><b>' + f(p.neto) + '</b></div>'
+      + '<div class="meta">Pagada el ' + esc(fechaLarga(p.fecha_pago)) + ' · ' + p.dias_pagados + ' días pagados</div>'
+      + fila('Salario', p.salario) + ing.map(n => fila(n.concepto + (n.detalle ? ' · ' + n.detalle : ''), n.monto)).join('')
+      + fila('INSS laboral', p.inss, true) + (Number(p.ir) ? fila('IR', p.ir, true) : '')
+      + ded.map(n => fila(n.concepto + (n.detalle ? ' · ' + n.detalle : ''), n.monto, true)).join('') + '</li>';
+  }).join('');
+  $('pagoCont').innerHTML = '<div class="total"><span>Salario mensual</span><b>' + f(d.salario_mensual) + '</b></div>'
+    + '<div class="total"><span>Neto recibido en el mes</span><b>' + f(d.total_neto) + '</b></div>'
+    + '<div class="meta" style="margin:0 0 10px">Devengado ' + f(d.total_bruto) + ' · INSS ' + f(d.total_inss) + ' · IR ' + f(d.total_ir) + (Number(d.total_deducciones) ? ' · Otras deducciones ' + f(d.total_deducciones) : '') + '</div>'
+    + '<ul class="lista">' + (lis || '<li class="vacio">No hay planillas pagadas en este mes.</li>') + '</ul>'
+    + '<p class="sub">Saldo de vacaciones: <b>' + Number(d.vacaciones_saldo || 0).toFixed(2) + ' días</b></p>';
 }
 async function cargarMisPermisos(){
   const rows = await call('misPermisos', S.token);
