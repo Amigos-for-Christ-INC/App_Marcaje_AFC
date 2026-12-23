@@ -95,6 +95,14 @@ window.addEventListener('load', function(){
   .e-Sin{background:var(--blanco);color:var(--suave);border:1px solid var(--suave)}
   .e-Rechazado{background:var(--texto);color:var(--blanco)}
   .e-Lider{background:var(--realce);color:var(--navy)}
+  .e-Trabajando{background:var(--azul);color:var(--blanco)}
+  .e-Llegó{background:#B85C00;color:var(--blanco)}
+  .e-Día,.e-Aún{background:var(--neutro);color:var(--suave)}
+  .tarjetas{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;margin:10px 0 14px}
+  .tarjetas div{background:var(--blanco);border:1.5px solid var(--gris-neutro);border-radius:10px;padding:10px 8px;text-align:center;font-size:12px;color:var(--suave)}
+  .tarjetas b{display:block;font:900 24px Raleway,sans-serif;color:var(--navy)}
+  .tarjetas .t-alerta b{color:#B85C00} .tarjetas .t-mal b{color:var(--alerta)} .tarjetas .t-bien b{color:var(--verde)}
+  .tarde{color:#B85C00;font-weight:700}
   /* Líderes: verde = cumple sus horas de la semana, rojo = le faltan horas */
   :root{--verde:#1E7B45}
   button.verde{background:var(--verde)!important;color:var(--blanco)!important}
@@ -289,10 +297,12 @@ window.addEventListener('load', function(){
           <div><b id="rHoras">0.00</b>Horas</div>
         </div>
       </div>
-      <p class="sub" style="text-align:center;margin-top:10px">Solo puedes marcar en tu lugar de trabajo. Jornada corrida, sin marcar almuerzo.</p>
+      <p class="sub" style="text-align:center;margin-top:10px"><span id="miHorario"></span>Solo puedes marcar en tu lugar de trabajo. Jornada corrida, sin marcar almuerzo.</p>
     </div>
 
     <div id="tHist" class="panel oculto">
+      <p class="sub" id="hHorario" style="margin-top:12px"></p>
+      <div class="tarjetas" id="hResumen"></div>
       <div class="total"><span>Horas este mes</span><b id="hMes">0.00</b></div>
       <ul class="lista" id="listaHist"></ul>
     </div>
@@ -321,6 +331,8 @@ window.addEventListener('load', function(){
 
     <div id="tEquipo" class="panel oculto">
       <p class="sub" id="eqResumen" style="margin-top:12px"></p>
+      <h2>Mi equipo hoy</h2>
+      <div class="tarjetas" id="eqHoy"></div>
       <h2>Permisos por aprobar</h2>
       <ul class="lista" id="eqPend"></ul>
       <h2>Mi equipo</h2>
@@ -409,6 +421,10 @@ window.addEventListener('load', function(){
         <div><label for="eCargo">Cargo</label><input id="eCargo"></div>
         <div><label for="eActivo">Estado</label><select id="eActivo"><option value="SI">Activo</option><option value="NO">Inactivo</option></select></div>
       </div>
+      <div class="fila">
+        <div><label for="eHorario">Horario</label><select id="eHorario" onchange="pintarHorarioForm()"><option value="General">General</option><option value="Guarda">Guarda (turnos de 12 h)</option></select></div>
+        <div id="eHorIniBox" class="oculto"><label for="eHorIni">Inicio del turno</label><input id="eHorIni" type="time" value="06:00"></div>
+      </div>
       <label for="eRol">Rol</label>
       <select id="eRol"></select>
       <p class="sub" id="rolAyuda" style="margin-top:6px"></p>
@@ -466,6 +482,7 @@ window.addEventListener('load', function(){
         <option value="resumen">Resumen por empleado</option>
         <option value="marcas">Detalle de marcas</option>
         <option value="incompletas">Marcas sin salida</option>
+        <option value="puntualidad">Puntualidad y ausencias</option>
         <option value="permisos">Permisos</option>
       </select>
       <label for="rLugar">Lugar</label>
@@ -696,6 +713,7 @@ function iniciar(r){
     : r.lugares.length ? r.lugares.map(l => l.nombre + ' (radio ' + l.radio + ' m)').join(', ') : 'Sin lugar asignado.';
   $('tabPanel').classList.toggle('oculto', !r.emp.rol || r.emp.rol === 'Empleado');
   $('tabEquipo').classList.toggle('oculto', !r.esLider);
+  $('miHorario').textContent = r.horario ? 'Tu horario: ' + r.horario.texto + (r.horario.tipo === 'turno' ? '' : ' · tolerancia ' + (r.tolerancia || 15) + ' min') + '. ' : '';
   pintarBadgeEq(0);
   pintarEstado(r.estado);
   $('pDesde').value = r.hoy;
@@ -870,12 +888,23 @@ window.addEventListener('offline', pintarCola);
 // Reintenta subir cada 40 a 80 segundos (al azar, para que no lleguen todos al mismo tiempo)
 (function reintentar(){ setTimeout(() => { if (cola().length) sincronizar(); reintentar(); }, 40000 + Math.random() * 40000); })();
 
+function tarjetasHTML(items){
+  return items.map(it => '<div class="' + (it.c || '') + '"><b>' + esc(it.v) + '</b>' + esc(it.t) + '</div>').join('');
+}
 async function cargarHist(){
-  const rows = await call('misMarcas', S.token);
+  const d = await call('miAsistencia', S.token), rows = d.marcas, R = d.resumen;
+  $('hHorario').textContent = 'Tu horario: ' + d.horario.texto + (d.horario.tipo === 'turno' ? '' : ' · tolerancia ' + d.tolerancia + ' min') + '. Resumen de este mes:';
+  $('hResumen').innerHTML = tarjetasHTML([
+    { v: R.dias, t: 'Días registrados' },
+    { v: R.puntualidad === null ? '—' : R.puntualidad + '%', t: 'Puntualidad', c: R.puntualidad === null ? '' : R.puntualidad >= 90 ? 't-bien' : 't-alerta' },
+    { v: R.tardes, t: 'Llegadas tarde', c: R.tardes ? 't-alerta' : '' },
+    { v: R.minutos + ' min', t: 'Minutos tarde', c: R.minutos ? 't-alerta' : '' }
+  ].concat(R.ausencias === null ? [] : [{ v: R.ausencias, t: 'Ausencias sin permiso', c: R.ausencias ? 't-mal' : '' }]));
+  rows.forEach(r => r.extra = ' · Oficial ' + hm(r.oficial) + (r.tarde ? ' <span class="tarde">(+' + r.tarde + ' min)</span>' : ''));
   const mes = new Date().toLocaleDateString('en-CA').slice(0,7);
   const total = rows.filter(r => r.fecha.slice(0,7) === mes).reduce((s,r) => s + (Number(r.horas)||0), 0);
   $('hMes').textContent = total.toFixed(2);
-  $('listaHist').innerHTML = rows.length ? rows.map(r => ('\n    <li><div class="top"><b>' + (esc(fechaLarga(r.fecha))) + '</b><b>' + (esc(r.horas || '—')) + ' h</b></div>\n    <div class="meta">Entrada ' + (hm(r.entrada)) + ', salida ' + (r.salida ? hm(r.salida) : 'pendiente') + (r.lugar ? '. ' + esc(r.lugar) : '') + '</div></li>')).join('')
+  $('listaHist').innerHTML = rows.length ? rows.map(r => ('\n    <li><div class="top"><b>' + (esc(fechaLarga(r.fecha))) + '</b><b>' + (esc(r.horas || '—')) + ' h</b></div>\n    <div class="meta">Entrada ' + (hm(r.entrada)) + (r.extra || '') + ', salida ' + (r.salida ? hm(r.salida) : 'pendiente') + (r.lugar ? '. ' + esc(r.lugar) : '') + '</div></li>')).join('')
     : '<li class="vacio">Todavía no tienes marcas registradas.</li>';
 }
 
@@ -906,8 +935,7 @@ function bloqueHoras(h){
     return '<div class="lin"><span>' + t + '</span><span><b>' + num(o.trab) + '</b> de ' + num(o.esp) + ' h</span></div>' +
       '<div class="barra-h"><i style="width:' + pct + '%;' + (o.cumple ? '' : 'background:var(--alerta)') + '"></i></div>';
   };
-  const ver = h.semana.cumple ? '<div class="ver cumple">✓ Cumple sus horas de la semana</div>'
-    : '<div class="ver falta">Le faltan ' + num(h.semana.debe) + ' h esta semana</div>';
+  const ver = '<div class="ver ' + (h.semana.cumple ? 'cumple' : 'falta') + '">' + esc(h.semana.texto || (h.semana.cumple ? '✓ Cumple sus horas de la semana' : 'Le faltan ' + num(h.semana.debe) + ' h esta semana')) + '</div>';
   return '<div class="horas">' + linea('Esta semana', h.semana) + linea('Este mes', h.mes) + ver + '</div>';
 }
 function infoLider(p){
@@ -977,7 +1005,10 @@ async function cargarEquipo(){
   pintarBadgeEq(r.pendientes.length);
   $('eqResumen').textContent = 'Eres líder de ' + r.miembros.length + (r.miembros.length === 1 ? ' persona' : ' personas') +
     '. Tú apruebas primero sus permisos; después los revisa Administración.';
-  $('eqLeyenda').textContent = 'Horas trabajadas contra las esperadas (' + num(r.horasDia) + ' h por día laboral, hasta ayer). Verde: cumple. Rojo: le faltan horas.';
+  $('eqLeyenda').textContent = 'Horas trabajadas contra las esperadas (' + num(r.horasDia) + ' h por día laboral, hasta ayer; los guardas, 48 h por semana). Verde: cumple. Rojo: le faltan horas.';
+  const H = r.resumenHoy || {};
+  $('eqHoy').innerHTML = tarjetasHTML([{ v: H.presentes || 0, t: 'Presentes', c: 't-bien' }, { v: H.tarde || 0, t: 'Llegaron tarde', c: H.tarde ? 't-alerta' : '' },
+    { v: H.ausentes || 0, t: 'Sin marcación', c: H.ausentes ? 't-mal' : '' }, { v: H.salieron || 0, t: 'Ya salieron' }, { v: H.permiso || 0, t: 'Con permiso' }]);
   $('eqPend').innerHTML = r.pendientes.length ? r.pendientes.map((p, i) => {
     const verde = !p.horas || p.horas.semana.cumple;
     return '<li class="' + (verde ? 'l-cumple' : 'l-falta') + '"><div class="top"><b>' + esc(p.nombre) + '</b><span class="estado e-Lider">' + esc(p.tipo) + '</span></div>' +
@@ -988,9 +1019,11 @@ async function cargarEquipo(){
   }).join('') : '<li class="vacio">No tienes permisos por aprobar.</li>';
   $('eqMiembros').innerHTML = r.miembros.length ? r.miembros.map(m => {
     const ok = m.semana.cumple;
-    return '<li class="' + (ok ? 'l-cumple' : 'l-falta') + '"><div class="top"><b>' + esc(m.nombre) + '</b><span class="meta">' +
-      (m.hoy === 'presente' ? 'Hoy: presente' : m.hoy === 'salió' ? 'Hoy: ya salió' : 'Hoy: sin marcar') + '</span></div>' +
-      (m.cargo ? '<div class="meta">' + esc(m.cargo) + '</div>' : '') + bloqueHoras(m) + '</li>';
+    const h = m.estadoHoy || {}, P = m.puntualidad || {};
+    return '<li class="' + (ok ? 'l-cumple' : 'l-falta') + '"><div class="top"><b>' + esc(m.nombre) + '</b><span class="estado e-' + esc(String(h.estado || 'Sin').split(' ')[0]) + '">' + esc((h.estado || 'Sin marcar') + (h.tarde ? ' +' + h.tarde + ' min' : '')) + '</span></div>' +
+      '<div class="meta">' + (m.cargo ? esc(m.cargo) + '. ' : '') + esc(m.horario || '') + (h.entrada ? '. Hoy entró ' + hm(h.entrada) : '') + '</div>' +
+      '<div class="meta">Este mes: ' + (P.pct === null || P.pct === undefined ? 'sin marcas' : P.pct + '% puntual, ' + (P.tardes ? P.tardes + (P.tardes === 1 ? ' llegada tarde' : ' llegadas tarde') + ' (' + P.minutos + ' min)' : 'sin llegadas tarde')) + (P.ausencias ? ', <span class="falta">' + P.ausencias + (P.ausencias === 1 ? ' ausencia' : ' ausencias') + ' sin permiso</span>' : '') + '</div>' +
+      bloqueHoras(m) + '</li>';
   }).join('') : '<li class="vacio">Nadie tiene asignado este líder.</li>';
   $('eqRecientes').innerHTML = r.recientes.length ? r.recientes.map(p => permisoHTML(p, true, true)).join('') : '<li class="vacio">Sin decisiones todavía.</li>';
 }
@@ -1119,20 +1152,23 @@ function pintarLideres(sel){
 
 function pintarHoy(){
   const A = S.A.asistencia;
-  const grupos = [['Presente','Presentes'], ['Salió','Salieron'], ['Con permiso','Con permiso'], ['Sin marcar','Sin marcar']];
-  $('conteoHoy').innerHTML = grupos.map(([k,t]) =>
-    ('<button class="' + (S.filtroHoy === k ? 'on' : '') + '" onclick="S.filtroHoy = S.filtroHoy === \'' + (k) + '\' ? \'\' : \'' + (k) + '\'; pintarHoy()"><b>' + (A.filter(a => a.estado === k).length) + '</b>' + (t) + '</button>')).join('');
+  A.forEach(a => { if (!a.estadoHoy) a.estadoHoy = a.estado; });
+  const en = { Presentes: a => a.estadoHoy === 'Trabajando' || a.estadoHoy === 'Llegó tarde', 'Llegaron tarde': a => a.tarde > 0, 'Sin marcación': a => a.estadoHoy === 'Sin marcación',
+    Salieron: a => a.estadoHoy === 'Salió', 'Con permiso': a => a.estadoHoy === 'Con permiso' };
+  $('conteoHoy').style.gridTemplateColumns = 'repeat(5,1fr)';
+  $('conteoHoy').innerHTML = Object.keys(en).map(k =>
+    ('<button class="' + (S.filtroHoy === k ? 'on' : '') + '" onclick="S.filtroHoy = S.filtroHoy === \'' + (k) + '\' ? \'\' : \'' + (k) + '\'; pintarHoy()"><b>' + (A.filter(en[k]).length) + '</b>' + (k) + '</button>')).join('');
   const q = $('buscarHoy').value.trim().toLowerCase();
-  const lista = A.filter(a => (!S.filtroHoy || a.estado === S.filtroHoy) && (!q || (a.nombre + ' ' + a.correo).toLowerCase().includes(q)));
+  const lista = A.filter(a => (!S.filtroHoy || !en[S.filtroHoy] || en[S.filtroHoy](a)) && (!q || (a.nombre + ' ' + a.correo).toLowerCase().includes(q)));
   const mapa = (la, ln, m) => la ? (' <a target="_blank" href="https://maps.google.com/?q=' + (esc(la)) + ',' + (esc(ln)) + '">' + (m !== '' ? esc(m) + ' m' : 'ver mapa') + '</a>') : '';
-  $('listaHoy').innerHTML = lista.length ? lista.slice(0, 300).map(a => ('\n    <li><div class="top"><b>' + (esc(a.nombre)) + '</b><span class="estado e-' + (esc(a.estado.split(' ')[0])) + '">' + (esc(a.estado)) + '</span></div>\n    <div class="meta">' + (a.entrada ? (a.sinConexion ? 'Sin conexión. ' : '') + 'Entrada ' + hm(a.entrada) + mapa(a.latE, a.lngE, a.mE) : (a.permiso ? esc(a.permiso) : esc(a.lugar || 'Sin lugar'))) + (a.salida ? ', salida ' + hm(a.salida) + mapa(a.latS, a.lngS, a.mS) + ', ' + esc(a.horas) + ' h' : '') + '</div></li>')).join('')
+  $('listaHoy').innerHTML = lista.length ? lista.slice(0, 300).map(a => ('\n    <li><div class="top"><b>' + (esc(a.nombre)) + '</b><span class="estado e-' + (esc(a.estadoHoy.split(' ')[0])) + '">' + (esc(a.estadoHoy + (a.tarde ? ' +' + a.tarde + ' min' : ''))) + '</span></div>\n    <div class="meta">' + (a.entrada ? (a.sinConexion ? 'Sin conexión. ' : '') + 'Entrada ' + hm(a.entrada) + (a.oficial ? ' (oficial ' + hm(a.oficial) + ')' : '') + mapa(a.latE, a.lngE, a.mE) : (a.permiso ? esc(a.permiso) : esc(a.lugar || 'Sin lugar'))) + (a.salida ? ', salida ' + hm(a.salida) + mapa(a.latS, a.lngS, a.mS) + ', ' + esc(a.horas) + ' h' : '') + '</div></li>')).join('')
     : '<li class="vacio">' + (A.length ? 'Nadie coincide con ese filtro.' : 'Agrega empleados en la pestaña Empleados.') + '</li>';
 }
 
 function pintarEmps(){
   const q = $('buscarEmp').value.trim().toLowerCase();
   const E = S.A.empleados.map((e,i) => Object.assign({}, e, { i: i })).filter(e => !q || (e.nombre + ' ' + e.correo).toLowerCase().includes(q));
-  $('listaEmp').innerHTML = E.length ? E.slice(0, 300).map(e => ('\n    <li onclick="editarEmp(' + (e.i) + ')" style="cursor:pointer"><div class="top"><b>' + (esc(e.nombre)) + '</b>\n    <span class="meta">' + (e.activo === 'NO' ? 'Inactivo' : !e.tieneClave ? 'Sin contraseña' : e.debeCambiar ? 'Clave temporal' : '') + '</span></div>\n    <div class="meta">' + (e.rol && e.rol !== 'Empleado' ? '<b>' + esc(e.rol) + '</b>. ' : '') + (esc(e.correo)) + '. ' + (esc(e.lugar || 'Sin lugar asignado')) + (e.liderNombre ? '. Líder: ' + esc(e.liderNombre) : '') + '</div></li>')).join('')
+  $('listaEmp').innerHTML = E.length ? E.slice(0, 300).map(e => ('\n    <li onclick="editarEmp(' + (e.i) + ')" style="cursor:pointer"><div class="top"><b>' + (esc(e.nombre)) + '</b>\n    <span class="meta">' + (e.activo === 'NO' ? 'Inactivo' : !e.tieneClave ? 'Sin contraseña' : e.debeCambiar ? 'Clave temporal' : '') + '</span></div>\n    <div class="meta">' + (e.rol && e.rol !== 'Empleado' ? '<b>' + esc(e.rol) + '</b>. ' : '') + (esc(e.correo)) + '. ' + (esc(e.lugar || 'Sin lugar asignado')) + (e.liderNombre ? '. Líder: ' + esc(e.liderNombre) : '') + (/guarda/i.test(e.horario || '') ? '. ' + esc(e.horario) : '') + '</div></li>')).join('')
     : '<li class="vacio">' + (S.A.empleados.length ? 'Nadie coincide con la búsqueda.' : 'Todavía no hay empleados.') + '</li>';
 }
 function pintarChecks(sel){
@@ -1150,6 +1186,8 @@ function editarEmp(i){
   $('eRol').value = e.rol || 'Empleado'; $('eRol').onchange();
   pintarChecks(e.lugar);
   pintarLideres(e.lider);
+  const g = /guarda/i.test(e.horario || '');
+  $('eHorario').value = g ? 'Guarda' : 'General'; $('eHorIni').value = g ? (e.horario.match(/\d{1,2}:\d{2}/) || ['06:00'])[0].padStart(5, '0') : '06:00'; pintarHorarioForm();
   $('empFormTitulo').textContent = 'Editar empleado';
   $('btnBienvenida').classList.toggle('oculto', e.activo === 'NO');
   $('aEmp').scrollIntoView();
@@ -1158,16 +1196,19 @@ function limpiarEmp(){
   S.empOriginal = '';
   ['eCorreo','eNombre','eCargo','eTemp'].forEach(id => $(id).value = '');
   $('eActivo').value = 'SI'; pintarChecks(); pintarRoles(); pintarLideres(); $('empFormTitulo').textContent = 'Agregar empleado';
+  $('eHorario').value = 'General'; pintarHorarioForm();
   $('btnBienvenida').classList.add('oculto');
 }
 async function reenviarBienvenida(){
   if (!S.empOriginal) return;
   toast(await call('enviarBienvenida', S.adm, S.empOriginal));
 }
+function pintarHorarioForm(){ $('eHorIniBox').classList.toggle('oculto', $('eHorario').value !== 'Guarda'); }
 async function guardarEmp(){
   const lugar = [...document.querySelectorAll('#eLugares input:checked')].map(c => c.value).join(', ');
   const d = { original:S.empOriginal || '', correo:$('eCorreo').value, nombre:$('eNombre').value, cargo:$('eCargo').value,
-              activo:$('eActivo').value, lugar, rol:$('eRol').value, lider:$('eLider').value, claveTemporal:$('eTemp').value };
+              activo:$('eActivo').value, lugar, rol:$('eRol').value, lider:$('eLider').value, claveTemporal:$('eTemp').value,
+              horario: $('eHorario').value === 'Guarda' ? 'Guarda ' + ($('eHorIni').value || '06:00') : 'General' };
   toast(await call('guardarEmpleado', S.adm, d));
   limpiarEmp(); cargarAdmin();
 }
