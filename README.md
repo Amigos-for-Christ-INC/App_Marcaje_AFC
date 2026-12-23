@@ -24,12 +24,6 @@ Creada por el área de Desarrollo Tecnológico. Autoría: Amigos for Christ, Inc
 - El líder ve las horas trabajadas de la semana y del mes contra las esperadas (Config **HORAS_DIA**, 8 por defecto). Botón verde: cumple; rojo: le faltan horas.
 - Al aprobar, el líder puede fijar un día de fin de semana para **reponer** horas; ese día le llega el recordatorio de entrada.
 
-## Horarios, tardanzas y guardas
-- Hoja **Config**: `HORA_ENTRADA` (08:00), `HORA_SALIDA` (17:00), `TOLERANCIA_MIN` (15), `HORAS_TURNO_GUARDA` (12), `HORAS_SEMANA_GUARDA` (48).
-- Hoja **Empleados**, columna **Horario**: vacío = horario general; `Guarda 06:00` = turno de 12 h desde esa hora (también desde el panel, pestaña Empleados).
-- Llegada tarde = entrada después de la hora oficial + tolerancia; se cuentan los minutos desde la hora oficial.
-- Los guardas tienen meta semanal de 48 h, no reciben los recordatorios de las 8:00 y pueden marcar salida al día siguiente (turno de noche).
-
 ## Instalar en el celular
 - **Android (Chrome):** abrir el enlace → menú ⋮ → **Instalar app** o **Agregar a pantalla principal**.
 - **iPhone (Safari):** abrir el enlace → Compartir → **Agregar a inicio**.

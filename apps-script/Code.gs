@@ -10,7 +10,7 @@
  */
 
 const H = { EMP: 'Empleados', LUG: 'Lugares', MAR: 'Marcas', PER: 'Permisos', CFG: 'Config', DIS: 'Dispositivos' };
-const EMP_COLS = ['Correo', 'Nombre', 'Cargo', 'Lugar', 'Activo', 'Hash', 'Sal', 'DebeCambiar', 'Rol', 'Lider', 'Bienvenida', 'Horario'];
+const EMP_COLS = ['Correo', 'Nombre', 'Cargo', 'Lugar', 'Activo', 'Hash', 'Sal', 'DebeCambiar', 'Rol', 'Lider', 'Bienvenida'];
 const MAR_COLS = ['ID', 'Fecha', 'Correo', 'Nombre', 'Entrada', 'Salida', 'Horas', 'LatEntrada', 'LngEntrada', 'MetrosEntrada', 'LatSalida', 'LngSalida', 'MetrosSalida', 'Lugar', 'Observacion', 'IdsCliente'];
 const PER_COLS = ['ID', 'Solicitado', 'Correo', 'Nombre', 'Tipo', 'Desde', 'Hasta', 'HoraDesde', 'HoraHasta', 'Motivo', 'Estado', 'Respuesta', 'Revisado', 'RevisadoPor',
   'Lider', 'RevisadoLider', 'RevisadoLiderPor', 'RespuestaLider', 'ReponerFecha', 'ReponerHoras'];
@@ -40,7 +40,7 @@ function doGet(e) {
 function apiPublica_() {
   return {
     obtenerEmpresa, login, loginMicrosoft, sesion, cerrarSesion, pedirCodigo, restablecerClave, cambiarClave,
-    marcar, sincronizarMarcas, misMarcas, solicitarPermiso, misPermisos, miAsistencia, equipoLider, responderPermisoLider, enviarBienvenida,
+    marcar, sincronizarMarcas, misMarcas, solicitarPermiso, misPermisos, equipoLider, responderPermisoLider, enviarBienvenida,
     adminLogin, adminResumen, responderPermiso, guardarEmpleado, guardarLugar, cambiarPinAdmin,
     reporte, reporteADrive, estadoRespaldo, respaldarAhora, activarRespaldoMensual,
     guardarAvisos, probarAviso,
@@ -72,9 +72,9 @@ function olvidarMemoria_() { _cfg = null; _emps = null; _lugs = null; }
 // Revisa/crea las hojas solo una vez cada 6 horas (no en cada petición)
 function setupUnaVez_() {
   const c = cache_();
-  if (c.get('SETUP_V11')) return;
+  if (c.get('SETUP_V10')) return;
   setup_();
-  c.put('SETUP_V11', '1', 21600);
+  c.put('SETUP_V10', '1', 21600);
 }
 
 function ss_() {
@@ -111,7 +111,7 @@ function setup_() {
   }
   // Horario de los recordatorios (se pueden cambiar en la hoja Config)
   const claves = cfg.getRange(1, 1, Math.max(cfg.getLastRow(), 1), 1).getDisplayValues().map(r => r[0]);
-  [['DIAS_LABORALES', '1,2,3,4,5'], ['AVISOS_ENTRADA', '08:00,08:15,08:30'], ['AVISOS_SALIDA', '17:00'], ['FERIADOS', ''], ['DOMINIO_MICROSOFT', 'amigosforchrist.org'], ['HORAS_DIA', '8'], ['HORA_ENTRADA', '08:00'], ['HORA_SALIDA', '17:00'], ['TOLERANCIA_MIN', '15'], ['HORAS_TURNO_GUARDA', '12'], ['HORAS_SEMANA_GUARDA', '48'], ['CORREO_REMITENTE', 'dt@amigosforchrist.org'], ['PREFIJO_CORREO', '[Marcaje]'], ['CARPETA_OUTLOOK', 'Marcaje']]
+  [['DIAS_LABORALES', '1,2,3,4,5'], ['AVISOS_ENTRADA', '08:00,08:15,08:30'], ['AVISOS_SALIDA', '17:00'], ['FERIADOS', ''], ['DOMINIO_MICROSOFT', 'amigosforchrist.org'], ['HORAS_DIA', '8'], ['CORREO_REMITENTE', 'dt@amigosforchrist.org'], ['PREFIJO_CORREO', '[Marcaje]'], ['CARPETA_OUTLOOK', 'Marcaje']]
     .forEach(([k, v]) => { if (claves.indexOf(k) < 0) writeText_(cfg, cfg.getLastRow() + 1, [[k, v]]); });
   _cfg = null;
 }
@@ -194,7 +194,7 @@ function empleados_() {
   return _emps = rows_(H.EMP).map((r, i) => ({
     row: i + 2, correo: correo_(r[0]), nombre: r[1], cargo: r[2], lugar: r[3],
     activo: String(r[4]).trim().toUpperCase() === 'NO' ? 'NO' : 'SI', hash: r[5], sal: r[6],
-    debeCambiar: String(r[7]).trim().toUpperCase() === 'SI', rol: normRol_(r[8]), liderTxt: String(r[9] || '').trim(), horarioTxt: String(r[11] || '').trim()
+    debeCambiar: String(r[7]).trim().toUpperCase() === 'SI', rol: normRol_(r[8]), liderTxt: String(r[9] || '').trim()
   })).filter(e => e.correo);
 }
 // Líder del empleado (columna Lider: su correo; también se acepta el nombre exacto).
@@ -314,7 +314,7 @@ function enAlcance_(a, lugarEmp) {
 function datosInicio_(e, token) {
   const ls = lugaresDe_(e.lugar);
   return {
-    token: token, emp: publico_(e), estado: estadoEmp_(e), hoy: hoy_(), horario: horarioDe_(e), tolerancia: tolerancia_(), empresa: cfg_('EMPRESA'),
+    token: token, emp: publico_(e), estado: estado_(e.correo), hoy: hoy_(), empresa: cfg_('EMPRESA'),
     lugares: ls === LIBRE ? 'LIBRE' : ls, precisionMax: Number(cfg_('PRECISION_MAX_METROS')) || 100,
     ahoraMs: Date.now(), esLider: equipoDe_(e.correo).length > 0
   };
@@ -412,121 +412,6 @@ function cambiarClave(token, actual, nueva) {
   return 'Contraseña cambiada.';
 }
 
-/* ================= Horarios y puntualidad ================= */
-// Columna Horario de Empleados: vacío o "General" = horario de Config (HORA_ENTRADA, HORA_SALIDA).
-// "Guarda 06:00" = turno de HORAS_TURNO_GUARDA horas que empieza a esa hora; meta semanal HORAS_SEMANA_GUARDA.
-function hhmm_(t) { const m = String(t || '').match(/(\d{1,2}):(\d{2})/); return m ? ('0' + m[1]).slice(-2) + ':' + m[2] : ''; }
-function minDe_(t) { const x = hhmm_(t); if (!x) return null; const p = x.split(':').map(Number); return p[0] * 60 + p[1]; }
-function sumarMin_(t, min) { const m = ((minDe_(t) + min) % 1440 + 1440) % 1440; return ('0' + Math.floor(m / 60)).slice(-2) + ':' + ('0' + (m % 60)).slice(-2); }
-function tolerancia_() { const n = Number(cfg_('TOLERANCIA_MIN')); return String(cfg_('TOLERANCIA_MIN')) !== '' && n >= 0 && n <= 120 ? n : 15; }
-function horarioDe_(e) {
-  const t = String(e && e.horarioTxt || '').trim();
-  if (/guarda|turno/i.test(t)) {
-    const ini = hhmm_(t) || '06:00', ht = Number(cfg_('HORAS_TURNO_GUARDA')) || 12, sem = Number(cfg_('HORAS_SEMANA_GUARDA')) || 48;
-    return { tipo: 'turno', inicio: ini, fin: sumarMin_(ini, ht * 60), horasTurno: ht, semana: sem,
-      texto: 'Guarda: turno de ' + ht + ' h desde las ' + ini + ' (' + sem + ' h por semana)' };
-  }
-  const ini = hhmm_(cfg_('HORA_ENTRADA')) || '08:00', fin = hhmm_(cfg_('HORA_SALIDA')) || '17:00';
-  return { tipo: 'general', inicio: ini, fin: fin, texto: 'De ' + ini + ' a ' + fin };
-}
-// Minutos tarde: 0 si llegó a tiempo o dentro de la tolerancia; si no, desde la hora oficial (como "+61 min")
-function minutosTarde_(hor, entrada) {
-  const a = minDe_(hor.inicio), b = minDe_(entrada);
-  if (a === null || b === null) return 0;
-  let d = b - a;
-  if (d < -720) d += 1440; else if (d > 720) d -= 1440;
-  return d > tolerancia_() ? d : 0;
-}
-// Guardas de noche: si ayer marcó entrada y no salida (máximo 16 h atrás), la salida de hoy cierra ese turno
-function turnoAbierto_(e, fecha) {
-  if (horarioDe_(e).tipo !== 'turno') return null;
-  const f = filaDe_(e.correo, sumarDias_(fecha || hoy_(), -1));
-  if (!f || !f.data[4] || f.data[5]) return null;
-  return (!fecha || fecha === hoy_()) && difHoras_(f.data[4], hora_()) > 16 ? null : f;
-}
-function estadoEmp_(e) {
-  const f = filaHoy_(e.correo);
-  if (!f) { const a = turnoAbierto_(e); if (a) return Object.assign(estadoDeFila_(a), { turnoDeAyer: true }); }
-  return estadoDeFila_(f);
-}
-
-// Estado de hoy de cada persona (para el líder y Administración)
-function estadoHoy_(emps) {
-  const h = hoy_(), ahoraMin = minDe_(hora_()), lab = esLaborable_(h, diasLaborales_(), listaFechas_(cfg_('FERIADOS')));
-  const porCorreo = {};
-  marcasDeHoy_().forEach(r => porCorreo[correo_(r[2])] = r);
-  // turnos de noche que vienen de ayer
-  const ayer = sumarDias_(h, -1), abiertos = {};
-  const sh = sh_(H.MAR), last = sh.getLastRow();
-  if (last >= 2 && emps.some(e => horarioDe_(e).tipo === 'turno')) {
-    const n = Math.min(last - 1, 2500);
-    sh.getRange(last - n + 1, 2, n, 5).getDisplayValues().forEach(r => { if (r[0] === ayer && r[3] && !r[4]) abiertos[correo_(r[1])] = r; });
-  }
-  const conPermiso = {};
-  rows_(H.PER).filter(r => r[10] === 'Aprobado' && r[5] <= h && r[6] >= h).forEach(r => conPermiso[correo_(r[2])] = r[4]);
-  const res = { presentes: 0, tarde: 0, ausentes: 0, salieron: 0, permiso: 0, pendientes: 0, sinTurno: 0 };
-  const lista = emps.filter(e => e.activo === 'SI').map(e => {
-    const hor = horarioDe_(e), m = porCorreo[e.correo], ab = abiertos[e.correo];
-    let estado, tarde = 0, entrada = '', salida = '';
-    if (m && m[4]) { entrada = m[4]; salida = m[5]; tarde = minutosTarde_(hor, m[4]); }
-    if (m && m[5]) { estado = 'Salió'; res.salieron++; }
-    else if (m && m[4]) { estado = tarde ? 'Llegó tarde' : 'Trabajando'; res.presentes++; if (tarde) res.tarde++; }
-    else if (hor.tipo === 'turno' && ab) { estado = 'Trabajando'; entrada = ab[3]; res.presentes++; }
-    else if (conPermiso[e.correo]) { estado = 'Con permiso'; res.permiso++; }
-    else if (hor.tipo === 'turno') { estado = 'Sin turno hoy'; res.sinTurno++; }
-    else if (!lab) { estado = 'Día libre'; }
-    else if (ahoraMin !== null && ahoraMin > minDe_(hor.inicio) + tolerancia_()) { estado = 'Sin marcación'; res.ausentes++; }
-    else { estado = 'Aún no marca'; res.pendientes++; }
-    return { correo: e.correo, nombre: e.nombre, cargo: e.cargo, estado: estado, entrada: entrada, salida: salida, tarde: tarde,
-      oficial: hor.inicio, turno: hor.tipo === 'turno', permiso: conPermiso[e.correo] || '' };
-  });
-  return { resumen: res, lista: lista, laborable: lab, tolerancia: tolerancia_() };
-}
-
-// Puntualidad por persona en un rango: días con marca, llegadas tarde, minutos tarde y ausencias (sin marca ni permiso)
-function puntualidad_(emps, desde, hasta) {
-  const hoy = hoy_(), ayer = sumarDias_(hoy, -1), dias = diasLaborales_(), fer = listaFechas_(cfg_('FERIADOS'));
-  const acc = {};
-  emps.forEach(e => acc[e.correo] = { e: e, hor: horarioDe_(e), dias: 0, tardes: 0, minutos: 0, ausencias: 0, horas: 0, conMarca: {}, primera: '' });
-  const sh = sh_(H.MAR), last = sh.getLastRow();
-  if (last >= 2) {
-    const n = Math.min(last - 1, 40000), v = sh.getRange(last - n + 1, 2, n, 6).getDisplayValues();
-    v.forEach(r => {
-      const x = acc[correo_(r[1])];
-      if (!x) return;
-      if (r[3] && (!x.primera || r[0] < x.primera)) x.primera = r[0];
-      if (r[0] < desde || r[0] > hasta) return;
-      x.conMarca[r[0]] = true;
-      if (r[3]) { x.dias++; const t = minutosTarde_(x.hor, r[3]); if (t) { x.tardes++; x.minutos += t; } }
-      if (r[4]) x.horas += Number(String(r[5]).replace(',', '.')) || 0;
-    });
-  }
-  const just = {};
-  rows_(H.PER).forEach(r => { if (r[10] === 'Aprobado' && acc[correo_(r[2])] && r[6] >= desde && r[5] <= hasta) (just[correo_(r[2])] = just[correo_(r[2])] || []).push([r[5], r[6]]); });
-  const fin = hasta < ayer ? hasta : ayer;
-  Object.keys(acc).forEach(c => {
-    const x = acc[c];
-    if (x.hor.tipo === 'turno' || !x.primera) return;   // a los guardas no se les cuentan ausencias por día (rotan)
-    let f = desde < x.primera ? x.primera : desde, k = 0;
-    while (f <= fin && k++ < 400) {
-      if (esLaborable_(f, dias, fer) && !x.conMarca[f] && !(just[c] || []).some(j => j[0] <= f && j[1] >= f)) x.ausencias++;
-      f = sumarDias_(f, 1);
-    }
-  });
-  Object.keys(acc).forEach(c => { const x = acc[c]; x.puntualidad = x.dias ? Math.round((x.dias - x.tardes) / x.dias * 100) : null; x.horas = r2_(x.horas); });
-  return acc;
-}
-
-// Pestaña Historial del empleado: resumen del mes y sus marcas con hora oficial y diferencia
-function miAsistencia(token) {
-  const e = sesionEmp_(token), hor = horarioDe_(e), hoy = hoy_(), mes1 = hoy.slice(0, 8) + '01';
-  const p = puntualidad_([e], mes1, hoy)[e.correo];
-  const marcas = misMarcas(token).map(m => Object.assign(m, { oficial: hor.inicio, tarde: m.entrada ? minutosTarde_(hor, m.entrada) : 0 }));
-  return { horario: hor, tolerancia: tolerancia_(), mes: mes1.slice(0, 7),
-    resumen: { dias: p.dias, puntualidad: p.puntualidad, tardes: p.tardes, minutos: p.minutos, ausencias: hor.tipo === 'turno' ? null : p.ausencias, horas: p.horas },
-    marcas: marcas };
-}
-
 /* ================= Marcaje ================= */
 // Lee solo el final de la hoja (las marcas de hoy siempre están al final)
 function filaHoy_(correo) { return filaDe_(correo, hoy_()); }
@@ -579,18 +464,14 @@ function marcar(token, lat, lng, prec) {
   const u = validarUbicacion_(e, lat, lng, prec);   // fuera del candado: no frena a los demás
   return lock_(() => {
     const sh = sh_(H.MAR);
-    const hoy = hoy_();
-    let f = filaDe_(e.correo, hoy);
-    if (!f) f = turnoAbierto_(e);   // guarda que entró ayer y sale hoy
-    const st = estadoDeFila_(f);
+    const hoy = hoy_(), f = filaDe_(e.correo, hoy), st = estadoDeFila_(f);
     const h = hora_();
     let msg, nuevo;
     if (st.fase === 'entrada') {
       const row = sh.getLastRow() + 1;
       writeText_(sh, row, [[id_(), hoy, e.correo, e.nombre, h, '', '', u.lat, u.lng, u.d, '', '', '', u.nombre]]);
       recordarFila_(e.correo, hoy, row);
-      const tarde = minutosTarde_(horarioDe_(e), h);
-      msg = 'Entrada marcada a las ' + h.slice(0, 5) + (tarde ? ' (' + tarde + ' min tarde)' : '');
+      msg = 'Entrada marcada a las ' + h.slice(0, 5);
       nuevo = { fase: 'salida', entrada: h };
     } else if (st.fase === 'salida') {
       const horas = difHoras_(st.entrada, h).toFixed(2);
@@ -611,7 +492,7 @@ function marcar(token, lat, lng, prec) {
 // lat, lng, prec. Se guardan con la observación "Sin conexión" para que el Admin las pueda revisar.
 function sincronizarMarcas(token, lista) {
   const e = sesionEmp_(token);
-  if (!Array.isArray(lista) || !lista.length) return { ok: [], estado: estadoEmp_(e), ahoraMs: Date.now() };
+  if (!Array.isArray(lista) || !lista.length) return { ok: [], estado: estado_(e.correo), ahoraMs: Date.now() };
   const ahora = Date.now(), ok = [];
   const fmt = (t, f) => Utilities.formatDate(new Date(t), tz_(), f);
   lock_(() => {
@@ -634,8 +515,7 @@ function sincronizarMarcas(token, lista) {
       const fecha = fmt(t, 'yyyy-MM-dd'), hora = fmt(t, 'HH:mm:ss');
       const forma = m.motivo === 'ocupado' ? ' guardada en el teléfono (servidor ocupado), subida ' : ' sin conexión, subida ';
       const nota = (m.tipo === 'salida' ? 'Salida' : 'Entrada') + forma + fmt(ahora, 'dd/MM HH:mm') + (obs.length ? ' (' + obs.join('; ') + ')' : '');
-      let f = filaDe_(e.correo, fecha);
-      if (!f && m.tipo === 'salida') f = turnoAbierto_(e, fecha);   // turno de noche que empezó el día anterior
+      const f = filaDe_(e.correo, fecha);
       if (m.tipo === 'entrada') {
         if (!f) { const row = sh.getLastRow() + 1; writeText_(sh, row, [[id_(), fecha, e.correo, e.nombre, hora, '', '', u.lat, u.lng, u.d, '', '', '', u.nombre, nota, id]]); recordarFila_(e.correo, fecha, row); }
       } else if (f && !f.data[5]) {
@@ -650,7 +530,7 @@ function sincronizarMarcas(token, lista) {
       ok.push(id);
     });
   });
-  return { ok: ok, estado: estadoEmp_(e), ahoraMs: Date.now() };
+  return { ok: ok, estado: estado_(e.correo), ahoraMs: Date.now() };
 }
 
 function idsSincronizados_() {
@@ -961,36 +841,9 @@ function horasDe_(correos) {
     }
     f = sumarDias_(f, 1);
   }
-  // Guardas: meta semanal (48 h) en vez de horas por día; se pueden completar en cualquier día de la semana
-  const turnos = {};
-  correos.forEach(c => { const e = empPorCorreo_(c); const hor = e ? horarioDe_(e) : null; if (hor && hor.tipo === 'turno') turnos[c] = hor; });
-  if (Object.keys(turnos).length) {
-    const dom = sumarDias_(lunes, 6), libres = {};
-    rows_(H.PER).forEach(r => {
-      const c = correo_(r[2]);
-      if (!turnos[c] || r[10] !== 'Aprobado' || r[18] || r[6] < lunes || r[5] > dom) return;
-      let f = r[5] < lunes ? lunes : r[5], k = 0;
-      while (f <= r[6] && f <= dom && k++ < 8) { libres[c + '|' + f] = true; f = sumarDias_(f, 1); }
-    });
-    const diasMes = Math.max(0, Number(ayer.slice(8)) - (ayer.slice(0, 7) === hoy.slice(0, 7) ? 0 : 99));
-    Object.keys(turnos).forEach(c => {
-      const hor = turnos[c], q = quiere[c];
-      let perm = 0; for (let i = 0; i < 7; i++) if (libres[c + '|' + sumarDias_(lunes, i)]) perm++;
-      q.semana.esp = Math.max(0, hor.semana - perm * hor.horasTurno);
-      q.mes.esp = Math.round(hor.semana / 7 * diasMes);
-      q.turno = { horasTurno: hor.horasTurno, quedan: 8 - diaSemana_(hoy) };
-    });
-  }
   Object.keys(quiere).forEach(c => ['semana', 'mes'].forEach(t => {
-    const o = quiere[c][t], tu = quiere[c].turno;
+    const o = quiere[c][t];
     o.trab = r2_(o.trab); o.esp = r2_(o.esp); o.debe = r2_(Math.max(0, o.esp - o.trab)); o.cumple = o.trab >= o.esp;
-    if (t === 'semana') {
-      if (tu) {
-        const alcanza = o.trab + tu.horasTurno * tu.quedan >= o.esp;
-        o.texto = o.cumple ? '✓ Completó sus ' + o.esp + ' h de la semana' : alcanza ? 'Lleva ' + o.trab + ' de ' + o.esp + ' h; aún puede completarlas' : 'Ya no alcanza las ' + o.esp + ' h: le faltan ' + o.debe + ' h';
-        o.cumple = o.cumple || alcanza;
-      } else o.texto = o.cumple ? '✓ Cumple sus horas de la semana' : 'Le faltan ' + o.debe + ' h esta semana';
-    }
   }));
   return { porCorreo: quiere, lunes: lunes, mes1: mes1, horasDia: hd };
 }
@@ -1006,14 +859,9 @@ function equipoLider(token) {
   const pendientes = mios.filter(p => p.estado === PEND_LIDER).reverse().map(p => Object.assign(p, {
     horas: (H_.porCorreo[correo_(p.correo)] || horasDe_([correo_(p.correo)]).porCorreo[correo_(p.correo)]),
     duracion: duracionPermiso_(p) }));
-  const HOY = estadoHoy_(equipo), porHoy = {};
-  HOY.lista.forEach(x => porHoy[x.correo] = x);
-  const P = puntualidad_(equipo, hoy_().slice(0, 8) + '01', hoy_());
   return {
     horasDia: H_.horasDia, lunes: H_.lunes, mes1: H_.mes1, hoy: hoy_(), diasLaborales: diasLaborales_(),
-    resumenHoy: HOY.resumen, tolerancia: HOY.tolerancia,
-    miembros: equipo.map(e => Object.assign({ correo: e.correo, nombre: e.nombre, cargo: e.cargo, estadoHoy: porHoy[e.correo],
-      horario: horarioDe_(e).texto, puntualidad: { pct: P[e.correo].puntualidad, tardes: P[e.correo].tardes, minutos: P[e.correo].minutos, ausencias: horarioDe_(e).tipo === 'turno' ? null : P[e.correo].ausencias } }, H_.porCorreo[e.correo]))
+    miembros: equipo.map(e => Object.assign({ correo: e.correo, nombre: e.nombre, cargo: e.cargo }, H_.porCorreo[e.correo]))
       .sort((a, b) => String(a.nombre).localeCompare(String(b.nombre))),
     pendientes: pendientes,
     recientes: mios.filter(p => p.estado !== PEND_LIDER).slice(-20).reverse()
@@ -1100,8 +948,6 @@ function adminResumen(tok) {
   const conPermiso = {};
   permisos.filter(p => p.estado === 'Aprobado' && p.desde <= h && p.hasta >= h).forEach(p => conPermiso[correo_(p.correo)] = p.tipo);
 
-  const HOY = estadoHoy_(emps), porHoy = {};
-  HOY.lista.forEach(x => porHoy[x.correo] = x);
   const asistencia = emps.filter(e => e.activo === 'SI').map(e => {
     const m = porCorreo[e.correo];
     let estado = 'Sin marcar';
@@ -1112,8 +958,7 @@ function adminResumen(tok) {
       entrada: m ? m[4] : '', salida: m ? m[5] : '', horas: m ? m[6] : '',
       latE: m ? m[7] : '', lngE: m ? m[8] : '', mE: m ? m[9] : '',
       latS: m ? m[10] : '', lngS: m ? m[11] : '', mS: m ? m[12] : '',
-      lugar: m ? m[13] : e.lugar, permiso: conPermiso[e.correo] || '', sinConexion: m ? !!m[14] : false,
-      tarde: (porHoy[e.correo] || {}).tarde || 0, oficial: (porHoy[e.correo] || {}).oficial || '', estadoHoy: (porHoy[e.correo] || {}).estado || '' };
+      lugar: m ? m[13] : e.lugar, permiso: conPermiso[e.correo] || '', sinConexion: m ? !!m[14] : false };
   });
 
   // Para decidir: horas de la semana y del mes de quienes tienen permisos por aprobar
@@ -1126,15 +971,14 @@ function adminResumen(tok) {
     yo: { rol: a.rol, nombre: a.nombre, correo: a.correo }, horasDia: horasDia_(),
     avisos: a.rol === 'Admin' ? cfg_('AVISO_PERMISOS') : '',
     hoy: h, empresa: cfg_('EMPRESA'), url: a.rol === 'Supervisor' ? '' : ss_().getUrl(),
-    asistencia: asistencia, resumenHoy: HOY.resumen, tolerancia: HOY.tolerancia,
+    asistencia: asistencia,
     pendientes: pend,
     esperandoLider: permisos.filter(p => p.estado === PEND_LIDER).reverse(),
     resueltos: permisos.filter(p => p.estado !== 'Pendiente' && p.estado !== PEND_LIDER).slice(-30).reverse(),
     empleados: a.rol === 'Supervisor' ? [] : emps.map(e => {
       const l = liderDe_(e);
       return { correo: e.correo, nombre: e.nombre, cargo: e.cargo, lugar: e.lugar, activo: e.activo,
-        tieneClave: !!e.hash, debeCambiar: e.debeCambiar, rol: e.rol, lider: l ? l.correo : '', liderNombre: l ? l.nombre : '',
-        horario: e.horarioTxt || '', horarioTexto: horarioDe_(e).texto };
+        tieneClave: !!e.hash, debeCambiar: e.debeCambiar, rol: e.rol, lider: l ? l.correo : '', liderNombre: l ? l.nombre : '' };
     }),
     lugares: lugares_()
   };
@@ -1255,14 +1099,7 @@ function guardarEmpleado(tok, d) {
     if (temporal) { sal = id_(); hash = hash_(temporal, sal); debe = 'SI'; }
     if (lider === null) lider = ex ? ex.liderTxt : '';
     const fila = [[correo, String(d.nombre).trim(), String(d.cargo || '').trim(), lugar, d.activo === 'NO' ? 'NO' : 'SI', hash, sal, debe, rol, lider]];
-    let horario = d.horario === undefined ? (ex ? ex.horarioTxt : '') : String(d.horario || '').trim();
-    if (horario && !/^General$/i.test(horario)) {
-      if (!/guarda/i.test(horario) || !hhmm_(horario)) throw new Error('Horario no válido. Usa "General" o "Guarda HH:MM".');
-      horario = 'Guarda ' + hhmm_(horario);
-    } else horario = '';
-    const filaN = ex ? ex.row : sh.getLastRow() + 1;
-    writeText_(sh, filaN, fila);
-    writeText_(sh, filaN, [[horario]], EMP_COLS.indexOf('Horario') + 1);
+    writeText_(sh, ex ? ex.row : sh.getLastRow() + 1, fila);
     return ex ? 'Empleado actualizado' : 'Empleado agregado';
   });
   // Empleado nuevo y activo: correo de bienvenida con las indicaciones de la app
@@ -1385,7 +1222,6 @@ function cambiarPinAdmin(tok, nuevo) {
 const TIPOS_REPORTE = {
   resumen: 'Resumen por empleado',
   marcas: 'Detalle de marcas',
-  puntualidad: 'Puntualidad y ausencias',
   incompletas: 'Marcas sin salida',
   permisos: 'Permisos'
 };
@@ -1413,16 +1249,8 @@ function generarReporte_(a, tipo, desde, hasta, lugar) {
   };
 
   if (tipo === 'marcas') {
-    return { titulo: titulo, encabezados: ['Fecha', 'Empleado', 'Correo', 'Entrada oficial', 'Entrada', 'Minutos tarde', 'Salida', 'Horas', 'Lugar', 'Metros entrada', 'Metros salida', 'Observación'],
-      filas: marcas().map(r => { const e = emps[correo_(r[2])], hor = horarioDe_(e), t = r[4] ? minutosTarde_(hor, r[4]) : 0;
-        return [r[1], e.nombre, correo_(r[2]), hor.inicio, r[4], t || '', r[5], r[6] ? Number(r[6]) : '', r[13], r[9], r[12], r[14] || '']; }) };
-  }
-  if (tipo === 'puntualidad') {
-    const P = puntualidad_(Object.keys(emps).map(c => emps[c]), desde, hasta);
-    return { titulo: titulo, encabezados: ['Empleado', 'Correo', 'Lugar', 'Horario', 'Días con marca', 'Llegadas tarde', 'Minutos tarde', 'Puntualidad %', 'Ausencias sin permiso', 'Horas trabajadas'],
-      filas: Object.keys(P).map(c => { const x = P[c];
-        return [x.e.nombre, c, x.e.lugar, x.hor.texto, x.dias, x.tardes, x.minutos, x.puntualidad === null ? '' : x.puntualidad, x.hor.tipo === 'turno' ? 'No aplica (turnos)' : x.ausencias, x.horas]; })
-        .sort((p, q) => String(p[0]).localeCompare(String(q[0]))) };
+    return { titulo: titulo, encabezados: ['Fecha', 'Empleado', 'Correo', 'Entrada', 'Salida', 'Horas', 'Lugar', 'Metros entrada', 'Metros salida', 'Observación'],
+      filas: marcas().map(r => [r[1], emps[correo_(r[2])].nombre, correo_(r[2]), r[4], r[5], r[6] ? Number(r[6]) : '', r[13], r[9], r[12], r[14] || '']) };
   }
   if (tipo === 'incompletas') {
     return { titulo: titulo, encabezados: ['Fecha', 'Empleado', 'Correo', 'Entrada', 'Lugar'],
@@ -1946,7 +1774,7 @@ function enviarAviso_(a, hoy, solo) {
   const permiso = {};
   rows_(H.PER).forEach(r => { if (r[10] === 'Aprobado' && r[5] <= hoy && r[6] >= hoy) permiso[correo_(r[2])] = true; });
   const lista = [];
-  empleados_().filter(e => e.activo === 'SI' && dev[e.correo] && (!solo || solo[e.correo]) && horarioDe_(e).tipo !== 'turno').forEach(e => {
+  empleados_().filter(e => e.activo === 'SI' && dev[e.correo] && (!solo || solo[e.correo])).forEach(e => {
     const m = marcas[e.correo], nombre = String(e.nombre || '').trim().split(' ')[0] || '';
     let titulo, cuerpo;
     if (a.tipo === 'entrada' && solo) {
@@ -2018,17 +1846,14 @@ function exportarPowerBI() {
   const nombre = {};
   emps.forEach(e => nombre[e.correo] = e.nombre);
 
-  tablaPBI_(ss, 'Empleados', ['Correo', 'Nombre', 'Cargo', 'Lugar', 'Rol', 'Activo', 'LiderCorreo', 'LiderNombre', 'Horario', 'EntradaOficial'],
-    emps.map(e => { const l = liderDe_(e), hor = horarioDe_(e); return [e.correo, e.nombre, e.cargo, e.lugar, e.rol, e.activo === 'SI' ? 'Sí' : 'No', l ? l.correo : '', l ? l.nombre : '', hor.tipo === 'turno' ? 'Guarda' : 'General', hor.inicio]; }));
-  const horDe = {};
-  emps.forEach(e => horDe[e.correo] = horarioDe_(e));
+  tablaPBI_(ss, 'Empleados', ['Correo', 'Nombre', 'Cargo', 'Lugar', 'Rol', 'Activo', 'LiderCorreo', 'LiderNombre'],
+    emps.map(e => { const l = liderDe_(e); return [e.correo, e.nombre, e.cargo, e.lugar, e.rol, e.activo === 'SI' ? 'Sí' : 'No', l ? l.correo : '', l ? l.nombre : '']; }));
 
   const sh = sh_(H.MAR), last = sh.getLastRow();
   const mar = last < 2 ? [] : sh.getRange(2, 1, last - 1, 15).getDisplayValues();
-  tablaPBI_(ss, 'Marcas', ['ID', 'Fecha', 'Correo', 'Nombre', 'Lugar', 'Entrada', 'Salida', 'Horas', 'MetrosEntrada', 'MetrosSalida', 'SinConexion', 'Completa', 'Observacion', 'EntradaOficial', 'MinutosTarde', 'LlegoTarde'],
-    mar.filter(r => r[1] && r[2]).map(r => { const hor = horDe[correo_(r[2])], t = hor && r[4] ? minutosTarde_(hor, r[4]) : 0;
-      return [r[0], r[1], correo_(r[2]), nombre[correo_(r[2])] || r[3], r[13], r[4], r[5], num(r[6]),
-      num(r[9]), num(r[12]), r[14] ? 'Sí' : 'No', r[4] && r[5] ? 'Sí' : 'No', r[14], hor ? hor.inicio : '', t, t ? 'Sí' : 'No']; }));
+  tablaPBI_(ss, 'Marcas', ['ID', 'Fecha', 'Correo', 'Nombre', 'Lugar', 'Entrada', 'Salida', 'Horas', 'MetrosEntrada', 'MetrosSalida', 'SinConexion', 'Completa', 'Observacion'],
+    mar.filter(r => r[1] && r[2]).map(r => [r[0], r[1], correo_(r[2]), nombre[correo_(r[2])] || r[3], r[13], r[4], r[5], num(r[6]),
+      num(r[9]), num(r[12]), r[14] ? 'Sí' : 'No', r[4] && r[5] ? 'Sí' : 'No', r[14]]));
 
   tablaPBI_(ss, 'Permisos', ['ID', 'Solicitado', 'Correo', 'Nombre', 'Tipo', 'Desde', 'Hasta', 'HoraDesde', 'HoraHasta', 'HorasPedidas', 'Motivo', 'Estado',
       'LiderCorreo', 'LiderRevisoPor', 'LiderReviso', 'NotaLider', 'ReponerFecha', 'ReponerHoras', 'Respuesta', 'RevisadoPor', 'Revisado'],
@@ -2064,7 +1889,7 @@ function tablaPBI_(ss, nombre, enc, filas) {
   const rg = sh.getRange(1, 1, datos.length, enc.length);
   rg.setNumberFormat('@');
   // Las columnas numéricas quedan como número para Power BI
-  enc.forEach((h, j) => { if (/^(Horas|Metros|ReponerHoras|HorasPedidas|HorasEsperadas|Anio|Mes|DiaSemana|RadioMetros|HorasDia|MinutosTarde)/.test(h) && datos.length > 1) sh.getRange(2, j + 1, datos.length - 1, 1).setNumberFormat('0.00'); });
+  enc.forEach((h, j) => { if (/^(Horas|Metros|ReponerHoras|HorasPedidas|HorasEsperadas|Anio|Mes|DiaSemana|RadioMetros|HorasDia)/.test(h) && datos.length > 1) sh.getRange(2, j + 1, datos.length - 1, 1).setNumberFormat('0.00'); });
   rg.setValues(datos.map(r => r.map(v => v === null || v === undefined ? '' : v)));
   sh.setFrozenRows(1);
 }
